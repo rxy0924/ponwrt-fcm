@@ -1,0 +1,13 @@
+#!/bin/sh
+# Realtek RTL8188GU (0bda:1a2b CD-ROM mode -> 0bda:b711 WiFi mode)
+[ "$ACTION" = "add" ] || exit 0
+
+p=$(echo "$PRODUCT" | tr 'A-Z' 'a-z')
+case "$p" in
+	bda/1a2b/*|0bda/1a2b/*) ;;
+	*) exit 0 ;;
+esac
+
+[ -x /sbin/usbmode ] || exit 0
+/sbin/usbmode -s -v -c /etc/usb-mode-8188gu.json >/dev/null 2>&1
+exit 0

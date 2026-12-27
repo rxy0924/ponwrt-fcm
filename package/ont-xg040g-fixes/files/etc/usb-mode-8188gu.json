@@ -1,0 +1,16 @@
+{
+	"messages" : [
+
+	],
+
+	"devices" : {
+		"0bda:1a2b": {
+			"*": {
+				"t_vendor": 3034,
+				"t_product": [ 46865 ],
+				"mode": "StandardEject",
+				"msg": [  ]
+			}
+		}
+	}
+}

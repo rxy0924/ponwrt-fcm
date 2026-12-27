@@ -1,0 +1,140 @@
+#!/bin/sh
+# XG-040G-MD persistent fixes for PonWrt-FCM.
+# Runs once on first boot after flash (also after a keep-config sysupgrade).
+# Only fills in missing / broken settings; never deletes the user's network schemes.
+
+log() { echo "xg040g-fixes: $*"; }
+
+# ---------------------------------------------------------------- dnsmasq
+if [ -f /etc/dnsmasq.conf ] && grep -q '^log-facility=' /etc/dnsmasq.conf 2>/dev/null; then
+	uci -q delete dhcp.@dnsmasq[0].logfacility
+	uci -q delete dhcp.@dnsmasq[0].logqueries
+fi
+
+# ---------------------------------------------------------------- network
+brsec=$(uci -q show network 2>/dev/null | sed -n "s/^network\.\([^.]*\)\.name='br-lan'$/\1/p" | head -1)
+if [ -n "$brsec" ]; then
+	ports=$(uci -q get network.$brsec.ports)
+	if echo " $ports " | grep -q " lan2 "; then
+		uci -q delete network.$brsec.ports
+		for p in $ports; do
+			[ "$p" = "lan2" ] || uci add_list network.$brsec.ports="$p"
+		done
+	fi
+	for p in lan1 lan3 lan4; do
+		uci -q get network.$brsec.ports | grep -qw "$p" || uci add_list network.$brsec.ports="$p"
+	done
+else
+	sec=$(uci add network device)
+	uci set network.$sec.name='br-lan'
+	uci set network.$sec.type='bridge'
+	uci add_list network.$sec.ports='lan1'
+	uci add_list network.$sec.ports='lan3'
+	uci add_list network.$sec.ports='lan4'
+fi
+
+[ "$(uci -q get network.lan.device)" = "br-lan" ] || uci set network.lan.device='br-lan'
+[ "$(uci -q get network.lan.proto)" = "static" ] || uci set network.lan.proto='static'
+[ -n "$(uci -q get network.lan.ipaddr)" ] || uci set network.lan.ipaddr='192.168.1.1/24'
+
+if ! uci -q get network.luci_iptv >/dev/null; then
+	uci set network.luci_iptv_service_vlan=device
+	uci set network.luci_iptv_service_vlan.type='8021q'
+	uci set network.luci_iptv_service_vlan.ifname='pon0'
+	uci set network.luci_iptv_service_vlan.vid='2544'
+	uci set network.luci_iptv_service_vlan.name='ct-iptv-svc'
+
+	uci set network.luci_iptv_multicast_vlan=device
+	uci set network.luci_iptv_multicast_vlan.type='8021q'
+	uci set network.luci_iptv_multicast_vlan.ifname='pon0'
+	uci set network.luci_iptv_multicast_vlan.vid='80'
+	uci set network.luci_iptv_multicast_vlan.name='ct-iptv-mc'
+
+	uci set network.luci_iptv_bridge=device
+	uci set network.luci_iptv_bridge.type='bridge'
+	uci set network.luci_iptv_bridge.name='br-iptv'
+	uci set network.luci_iptv_bridge.stp='0'
+	uci set network.luci_iptv_bridge.igmp_snooping='0'
+	uci add_list network.luci_iptv_bridge.ports='lan2'
+	uci add_list network.luci_iptv_bridge.ports='ct-iptv-svc'
+	uci add_list network.luci_iptv_bridge.ports='ct-iptv-mc'
+
+	uci set network.luci_iptv=interface
+	uci set network.luci_iptv.proto='none'
+	uci set network.luci_iptv.device='br-iptv'
+	uci set network.luci_iptv.auto='1'
+	uci set network.luci_iptv.delegate='0'
+fi
+
+if uci -q get network.vlanwan >/dev/null; then
+	[ "$(uci -q get network.vlanwan.defaultroute)" = "1" ] || uci set network.vlanwan.defaultroute='1'
+	[ "$(uci -q get network.wan.auto)" = "0" ] || uci set network.wan.auto='0'
+	[ "$(uci -q get network.wan6.auto)" = "0" ] || uci set network.wan6.auto='0'
+fi
+
+if uci -q get dhcp.lan >/dev/null; then
+	[ -n "$(uci -q get dhcp.lan.start)" ] || uci set dhcp.lan.start='100'
+	[ -n "$(uci -q get dhcp.lan.limit)" ] || uci set dhcp.lan.limit='150'
+	[ -n "$(uci -q get dhcp.lan.leasetime)" ] || uci set dhcp.lan.leasetime='12h'
+	[ -n "$(uci -q get dhcp.lan.ra)" ] || uci set dhcp.lan.ra='server'
+	[ -n "$(uci -q get dhcp.lan.dhcpv6)" ] || uci set dhcp.lan.dhcpv6='disabled'
+	[ -n "$(uci -q get dhcp.lan.ra_slaac)" ] || uci set dhcp.lan.ra_slaac='1'
+fi
+
+# ---------------------------------------------------------------- firewall
+if ! uci -q show firewall 2>/dev/null | grep -q "\.name='iptv'$"; then
+	zsec=$(uci add firewall zone)
+	uci set firewall.$zsec.name='iptv'
+	uci set firewall.$zsec.input='ACCEPT'
+	uci set firewall.$zsec.output='ACCEPT'
+	uci set firewall.$zsec.forward='REJECT'
+	uci add_list firewall.$zsec.network='luci_iptv'
+fi
+if ! uci -q show firewall 2>/dev/null | grep -q "/etc/iptv.nft"; then
+	uci set firewall.luci_iptv=include
+	uci set firewall.luci_iptv.type='nftables'
+	uci set firewall.luci_iptv.position='ruleset-append'
+	uci set firewall.luci_iptv.path='/etc/iptv.nft'
+	uci set firewall.luci_iptv.enabled='1'
+fi
+if uci -q get firewall.openclash >/dev/null && [ ! -e /var/etc/openclash.include ] && [ ! -x /usr/share/openclash/openclash.sh ]; then
+	uci -q delete firewall.openclash
+fi
+
+# ---------------------------------------------------------------- rtp2httpd
+[ -f /etc/config/rtp2httpd ] || touch /etc/config/rtp2httpd
+isec=$(uci -q show rtp2httpd 2>/dev/null | sed -n "s/^rtp2httpd\.\([^.]*\)=instance$/\1/p" | head -1)
+if [ -z "$isec" ]; then
+	isec=$(uci add rtp2httpd instance)
+fi
+uci set rtp2httpd.$isec.enabled='1'
+if ! uci -q get rtp2httpd.$isec.listen | grep -q '0.0.0.0:5140'; then
+	uci -q delete rtp2httpd.$isec.listen
+	uci add_list rtp2httpd.$isec.listen='0.0.0.0:5140'
+	uci add_list rtp2httpd.$isec.listen='[::]:5140'
+fi
+[ -n "$(uci -q get rtp2httpd.$isec.upstream_interface)" ] || uci set rtp2httpd.$isec.upstream_interface='br-iptv'
+[ -n "$(uci -q get rtp2httpd.$isec.upstream_interface_multicast)" ] || uci set rtp2httpd.$isec.upstream_interface_multicast='br-iptv'
+[ -n "$(uci -q get rtp2httpd.$isec.maxclients)" ] || uci set rtp2httpd.$isec.maxclients='10'
+[ -n "$(uci -q get rtp2httpd.$isec.verbose)" ] || uci set rtp2httpd.$isec.verbose='2'
+[ -n "$(uci -q get rtp2httpd.$isec.mcast_rejoin_interval)" ] || uci set rtp2httpd.$isec.mcast_rejoin_interval='120'
+
+# ---------------------------------------------------------------- cron cleanup
+if [ -f /etc/crontabs/root ] && ! [ -e /usr/share/gwrt/clients.sh ]; then
+	if grep -q '/usr/share/gwrt/clients.sh' /etc/crontabs/root; then
+		sed -i '/\/usr\/share\/gwrt\/clients\.sh/d' /etc/crontabs/root
+		/etc/init.d/cron reload >/dev/null 2>&1
+	fi
+fi
+
+# ---------------------------------------------------------------- commit
+uci -q commit dhcp
+uci -q commit network
+uci -q commit firewall
+uci -q commit rtp2httpd
+
+[ -x /etc/init.d/rtp2httpd ] && /etc/init.d/rtp2httpd enable
+[ -x /etc/init.d/ont-xg040g-fixes ] && /etc/init.d/ont-xg040g-fixes enable
+
+log "applied"
+exit 0

@@ -1,0 +1,26 @@
+# Flush the table so repeated firewall reloads use the current rules.
+table bridge iptv
+flush table bridge iptv
+
+table bridge iptv {
+	chain iptv_forward {
+		# The service VLAN carries two-way STB signaling and unicast traffic.
+		iifname "lan2" oifname "ct-iptv-svc" counter accept
+		iifname "ct-iptv-svc" oifname "lan2" counter accept
+		# The multicast VLAN carries downstream IPv4 multicast to the STB.
+		iifname "ct-iptv-mc" oifname "lan2" ether type ip ip daddr 224.0.0.0/4 counter accept
+		iifname "ct-iptv-svc" oifname "ct-iptv-mc" counter drop comment "block-service-to-multicast"
+		iifname "ct-iptv-mc" oifname "ct-iptv-svc" counter drop comment "block-multicast-to-service"
+		# IGMP Join/Leave follows the OLT-selected upstream VLAN and its GEM.
+		iifname "lan2" oifname "ct-iptv-mc" ether type ip ip protocol igmp counter accept comment "allow-stb-igmp"
+		iifname "lan2" oifname "ct-iptv-mc" counter drop comment "block-stb-data-to-igmp-vlan"
+		counter drop comment "drop-other-iptv-bridge-traffic"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+
+		# The bridge hook sees every bridge; this match scopes the service filter.
+		meta ibrname "br-iptv" jump iptv_forward
+	}
+}

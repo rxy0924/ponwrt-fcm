@@ -1,0 +1,18 @@
+#
+# Local build overlay for Nokia XG-040G-MD (UBI) on PonWrt-FCM
+# (merged on top of configs/an7581.config + configs/release.config)
+#
+CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y
+CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=""
+
+# IPTV over HTTP (multicast -> unicast) + LuCI page
+CONFIG_PACKAGE_rtp2httpd=y
+CONFIG_PACKAGE_luci-app-rtp2httpd=y
+
+# Realtek RTL8188GU USB WiFi (mainline rtl8xxxu supports RTL8710BU since 6.4)
+CONFIG_PACKAGE_kmod-rtl8xxxu=y
+CONFIG_PACKAGE_rtl8188fu-firmware=y
+CONFIG_PACKAGE_usb-modeswitch=y
+
+# XG-040G-MD persistent fixes (IPTV VLAN/nft, rtp2httpd defaults, 2.5G heal, dnsmasq/idempotent)
+CONFIG_PACKAGE_ont-xg040g-fixes=y
