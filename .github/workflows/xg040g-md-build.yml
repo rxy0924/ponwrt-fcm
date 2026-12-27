@@ -88,7 +88,24 @@ jobs:
         run: make download -j"$(nproc)"
 
       - name: Build firmware
-        run: make -j"$(nproc)"
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" 2>&1 | tee build.log
+
+      - name: Publish failure log snapshot
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f build.log ] || exit 0
+          tail -n 2000 build.log | gzip -c > build-fail.log.gz
+          TAG="xg040g-md-failrun-${GITHUB_RUN_NUMBER}-$(date +%y%m%d%H%M)"
+          gh release create "$TAG" build-fail.log.gz \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Build failure log (run ${GITHUB_RUN_NUMBER})" \
+            --notes "Failure log snapshot for diagnostics" \
+            --prerelease
 
       - name: Collect artifacts
         run: |
