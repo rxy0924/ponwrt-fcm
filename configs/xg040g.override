@@ -5,6 +5,9 @@
 CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y
 CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=""
 
+# Network topology dashboard (Status -> Overview, includes Network topology view)
+CONFIG_PACKAGE_luci-mod-dashboard=y
+
 # IPTV over HTTP (multicast -> unicast) + LuCI page
 CONFIG_PACKAGE_rtp2httpd=y
 CONFIG_PACKAGE_luci-app-rtp2httpd=y
