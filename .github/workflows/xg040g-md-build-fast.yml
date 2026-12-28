@@ -50,7 +50,8 @@ jobs:
             libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
             python3 python3-docutils python3-pip python3-ply python3-pyelftools \
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
-            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd \
+            gcc-aarch64-linux-gnu
 
       - name: Cache downloads
         uses: actions/cache@v4
@@ -70,9 +71,11 @@ jobs:
       - name: Build Rust helpers with runner Rust and patch feed Makefiles
         run: |
           set -e
+          exec > >(tee rust-helper.log) 2>&1
           rustc --version
           cargo --version
           rustup target add aarch64-unknown-linux-musl
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc
           mkdir -p prebuilt
           ( cd feeds/pon_userspace/airoha-ponctl/src && cargo build --release --locked --target aarch64-unknown-linux-musl --bin ponctl )
           cp feeds/pon_userspace/airoha-ponctl/src/target/aarch64-unknown-linux-musl/release/ponctl prebuilt/ponctl
@@ -143,20 +146,26 @@ jobs:
             du -sh dl build_dir staging_dir bin 2>/dev/null || true
             echo "=== mem ==="
             free -h || true
-            echo "=== verbose package/install ==="
-            timeout 600 make -j1 V=s package/install 2>&1 | tail -n 500 || true
-            echo "=== verbose incremental make ==="
-            timeout 900 make -j1 V=s 2>&1 | tail -n 600 || true
+            echo "=== rust-helper.log tail ==="
+            tail -n 200 rust-helper.log 2>/dev/null || true
+            if [ -f .config ]; then
+              echo "=== verbose package/install ==="
+              timeout 600 make -j1 V=s package/install 2>&1 | tail -n 500 || true
+              echo "=== verbose incremental make ==="
+              timeout 900 make -j1 V=s 2>&1 | tail -n 600 || true
+            fi
             echo "=== disk.log tail ==="
             tail -n 20 disk.log 2>/dev/null || true
           } > diag.log
           tail -c 200000 diag.log > diag-tail.log
           [ -f build.log ] && gzip -c build.log > build-fail.log.gz || true
           [ -f disk.log ] && tail -n 500 disk.log | gzip -c > disk.log.gz || true
+          [ -f rust-helper.log ] && gzip -c rust-helper.log > rust-helper.log.gz || true
           TAG="xg040g-md-failrun-${GITHUB_RUN_NUMBER}-$(date +%y%m%d%H%M)"
           FILES="diag-tail.log"
           [ -f build-fail.log.gz ] && FILES="$FILES build-fail.log.gz"
           [ -f disk.log.gz ] && FILES="$FILES disk.log.gz"
+          [ -f rust-helper.log.gz ] && FILES="$FILES rust-helper.log.gz"
           gh release create "$TAG" $FILES \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
