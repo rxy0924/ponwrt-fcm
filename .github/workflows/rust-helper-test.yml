@@ -1,0 +1,44 @@
+name: Rust helper build test
+
+on:
+  push:
+    branches: [ ponwrt26.10 ]
+    paths:
+      - '.github/workflows/rust-helper-test.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build helpers
+        run: |
+          set -o pipefail
+          {
+            set -x
+            rustc --version
+            cargo --version
+            rustup show
+            rustup target add aarch64-unknown-linux-musl
+            git clone --depth=1 https://github.com/pbs05/openwrt-pon-userspace.git pu
+            mkdir -p prebuilt
+            ( cd pu/airoha-ponctl/src && cargo build --release --locked --target aarch64-unknown-linux-musl --bin ponctl )
+            cp pu/airoha-ponctl/src/target/aarch64-unknown-linux-musl/release/ponctl prebuilt/ponctl
+            ( cd pu/airoha-pon-daemons/src && cargo build --release --locked --target aarch64-unknown-linux-musl --bin airoha-pond )
+            cp pu/airoha-pon-daemons/src/target/aarch64-unknown-linux-musl/release/airoha-pond prebuilt/airoha-pond
+            file prebuilt/ponctl prebuilt/airoha-pond
+            ls -lh prebuilt/
+          } 2>&1 | tee rust-test.log
+      - name: Publish result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -n 150 rust-test.log > rust-tail.log
+          TAG="rust-helpers-test-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" rust-tail.log --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Rust helper test run ${{ github.run_number }}" --notes "log" --prerelease || true
+          [ -f prebuilt/ponctl ] && gh release upload "$TAG" prebuilt/ponctl prebuilt/airoha-pond --repo "$GITHUB_REPOSITORY" --clobber || true
