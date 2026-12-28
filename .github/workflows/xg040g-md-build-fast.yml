@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: xg040g-md-fast-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
