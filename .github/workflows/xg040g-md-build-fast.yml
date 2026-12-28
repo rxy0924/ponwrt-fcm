@@ -40,7 +40,8 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
+          set -o pipefail
+          sudo apt-get update 2>&1 | tee deps.log
           sudo apt-get install -y --no-install-recommends \
             asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
@@ -50,8 +51,15 @@ jobs:
             libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
             python3 python3-docutils python3-pip python3-ply python3-pyelftools \
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
-            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd \
-            gcc-aarch64-linux-gnu
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd 2>&1 | tee -a deps.log
+
+      - name: Install aarch64 cross linker
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -o pipefail
+          ( sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu ) 2>&1 | tee cross-gcc.log
+          aarch64-linux-gnu-gcc --version | head -1
 
       - name: Cache downloads
         uses: actions/cache@v4
@@ -146,13 +154,16 @@ jobs:
             du -sh dl build_dir staging_dir bin 2>/dev/null || true
             echo "=== mem ==="
             free -h || true
+            echo "=== apt logs tail ==="
+            tail -n 40 deps.log 2>/dev/null || true
+            tail -n 40 cross-gcc.log 2>/dev/null || true
             echo "=== rust-helper.log tail ==="
             tail -n 200 rust-helper.log 2>/dev/null || true
             if [ -f .config ]; then
               echo "=== verbose package/install ==="
               timeout 600 make -j1 V=s package/install 2>&1 | tail -n 500 || true
               echo "=== verbose incremental make ==="
-              timeout 900 make -j1 V=s 2>&1 | tail -n 600 || true
+              timeout 900 make -j1 V=s 2>&1 | tail -600 || true
             fi
             echo "=== disk.log tail ==="
             tail -n 20 disk.log 2>/dev/null || true
@@ -161,11 +172,15 @@ jobs:
           [ -f build.log ] && gzip -c build.log > build-fail.log.gz || true
           [ -f disk.log ] && tail -n 500 disk.log | gzip -c > disk.log.gz || true
           [ -f rust-helper.log ] && gzip -c rust-helper.log > rust-helper.log.gz || true
+          [ -f deps.log ] && gzip -c deps.log > deps.log.gz || true
+          [ -f cross-gcc.log ] && gzip -c cross-gcc.log > cross-gcc.log.gz || true
           TAG="xg040g-md-failrun-${GITHUB_RUN_NUMBER}-$(date +%y%m%d%H%M)"
           FILES="diag-tail.log"
           [ -f build-fail.log.gz ] && FILES="$FILES build-fail.log.gz"
           [ -f disk.log.gz ] && FILES="$FILES disk.log.gz"
           [ -f rust-helper.log.gz ] && FILES="$FILES rust-helper.log.gz"
+          [ -f deps.log.gz ] && FILES="$FILES deps.log.gz"
+          [ -f cross-gcc.log.gz ] && FILES="$FILES cross-gcc.log.gz"
           gh release create "$TAG" $FILES \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
