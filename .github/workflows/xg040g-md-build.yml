@@ -128,6 +128,7 @@ jobs:
       - name: Build firmware
         run: |
           set -o pipefail
+          ( while true; do date -u; df -h / /tmp 2>/dev/null; du -sh dl build_dir staging_dir bin 2>/dev/null; sleep 60; done ) > disk.log 2>&1 &
           make -j"$(nproc)" 2>&1 | tee build.log
 
       - name: Publish failure log snapshot
@@ -136,19 +137,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "=== dmesg tail ==="
-            sudo dmesg | tail -n 30 || true
+            echo "=== df ==="
+            df -h || true
+            echo "=== disk sizes ==="
+            du -sh dl build_dir staging_dir bin 2>/dev/null || true
+            echo "=== mem ==="
+            free -h || true
             echo "=== llvm-config ==="
             which llvm-config || true
-            llvm-config --version || true
-            echo "=== verbose rebuild of airoha-ponctl ==="
-            make package/feeds/pon_userspace/airoha-ponctl/compile V=s -j1 2>&1 | tail -n 600 || true
+            llvm-config --version 2>/dev/null || true
+            echo "=== incremental verbose make (quiet mode hides the real error) ==="
+            timeout 1800 make -j1 V=s 2>&1 | tail -n 1500 || true
+            echo "=== disk.log tail ==="
+            tail -n 20 disk.log 2>/dev/null || true
           } > diag.log
           tail -c 200000 diag.log > diag-tail.log
           [ -f build.log ] && gzip -c build.log > build-fail.log.gz || true
+          [ -f disk.log ] && tail -n 500 disk.log | gzip -c > disk.log.gz || true
           TAG="xg040g-md-failrun-${GITHUB_RUN_NUMBER}-$(date +%y%m%d%H%M)"
           FILES="diag-tail.log"
           [ -f build-fail.log.gz ] && FILES="$FILES build-fail.log.gz"
+          [ -f disk.log.gz ] && FILES="$FILES disk.log.gz"
           gh release create "$TAG" $FILES \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
