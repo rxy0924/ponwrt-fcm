@@ -15,8 +15,9 @@ on:
     paths:
       - '.github/workflows/xg040g-md-build.yml'
       - 'configs/xg040g.override'
-      - 'feeds.conf.default'
       - 'package/ont-xg040g-fixes/**'
+      - 'vendor/packages-rust/**'
+      - 'feeds.conf.default'
 
 permissions:
   contents: write
@@ -55,6 +56,26 @@ jobs:
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
             uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
 
+      - name: Install LLVM 21 (for Rust 1.96 host build)
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          # Rust 1.96 requires external LLVM >= 21; ubuntu-24.04 default llvm is 18
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm-snapshot.asc >/dev/null
+          echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm-21 llvm-21-dev llvm-21-tools clang-21 lld-21
+          ls -la /usr/lib/llvm-21/bin/ | head -40
+          CFG="$(ls /usr/lib/llvm-21/bin/llvm-config* 2>/dev/null | head -n1)"
+          [ -n "$CFG" ] || CFG="$(command -v llvm-config-21 || true)"
+          [ -n "$CFG" ] || CFG="$(find /usr/lib/llvm-21 /usr/bin -maxdepth 3 -name 'llvm-config*' | head -n1)"
+          echo "using llvm-config: $CFG"
+          [ -n "$CFG" ]
+          sudo ln -sf "$CFG" /usr/local/bin/llvm-config
+          /usr/local/bin/llvm-config --version
+          v=$(/usr/local/bin/llvm-config --version | cut -d. -f1)
+          [ "$v" -ge 21 ] || { echo "ERROR: llvm-config version $v < 21"; exit 1; }
+
       - name: Cache downloads
         uses: actions/cache@v4
         with:
@@ -66,13 +87,26 @@ jobs:
       - name: Install feeds
         run: |
           ./scripts/feeds update -a
+          # immortalwrt/packages master dropped lang/rust (rust is a core toolchain in newer OpenWrt),
+          # but PonWrt core has no tools/rust/include/rust.mk and airoha-ponctl/airoha-pon-daemons
+          # still include feeds/packages/lang/rust/rust-package.mk. Re-inject the last good rust
+          # package from openwrt-25.12 into the packages feed before installing.
+          if [ ! -f feeds/packages/lang/rust/rust-package.mk ]; then
+            echo "feeds lang/rust missing -> restoring from vendor/packages-rust"
+            cp -r vendor/packages-rust feeds/packages/lang/rust
+            ./scripts/feeds update -i
+          fi
+          test -f feeds/packages/lang/rust/rust-package.mk
           ./scripts/feeds install -a
+          test -L package/feeds/packages/rust -o -d package/feeds/packages/rust
+          ls -la package/feeds/packages/rust/
 
       - name: Configure XG-040G-MD only
         run: |
           test -f feeds/packages/lang/rust/rust-package.mk || { echo "ERROR: rust package missing from packages feed"; exit 1; }
           test -f feeds/packages/net/rtp2httpd/Makefile || { echo "ERROR: rtp2httpd missing from packages feed"; exit 1; }
           ./scripts/kconfig.pl + configs/an7581.config configs/release.config > .config
+          # keep only the Nokia XG-040G-MD (UBI) device to save build time
           sed -i '/TARGET_DEVICE_airoha_an7581_DEVICE_/d' .config
           sed -i '/TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_/d' .config
           cat configs/xg040g.override >> .config
@@ -104,6 +138,9 @@ jobs:
           {
             echo "=== dmesg tail ==="
             sudo dmesg | tail -n 30 || true
+            echo "=== llvm-config ==="
+            which llvm-config || true
+            llvm-config --version || true
             echo "=== verbose rebuild of airoha-ponctl ==="
             make package/feeds/pon_userspace/airoha-ponctl/compile V=s -j1 2>&1 | tail -n 600 || true
           } > diag.log
@@ -145,5 +182,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "XG-040G-MD PonWrt-FCM ${VER} (run ${{ github.run_number }})" \
-            --notes "Nokia XG-040G-MD (UBI) PonWrt-FCM custom build: IPTV VLAN/rtp2httpd, 2.5G lan1 self-heal, RTL8188GU USB WiFi (rtl8xxxu + usb-modeswitch), luci-mod-dashboard topology. Sysupgrade keep-config compatible." \
+            --notes "Nokia XG-040G-MD (UBI) PonWrt-FCM custom build: IPTV VLAN/rtp2httpd, 2.5G lan1 self-heal, RTL8188GU USB WiFi (rtl8xxxu + usb-modeswitch). Sysupgrade keep-config compatible." \
             --prerelease
