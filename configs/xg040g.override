@@ -7,6 +7,10 @@ CONFIG_TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=""
 
 # Network topology dashboard (Status -> Overview, includes Network topology view)
 CONFIG_PACKAGE_luci-mod-dashboard=y
+# luci-i18n-fwx-dashboard-zh-cn and luci-i18n-dashboard-zh-cn both install
+# /usr/lib/lua/luci/i18n/dashboard.zh-cn.lmo -> package/install collision.
+# Keep upstream luci-i18n-dashboard-zh-cn (matches luci-mod-dashboard/topology), drop fwx one.
+# CONFIG_PACKAGE_luci-i18n-fwx-dashboard-zh-cn is not set
 
 # IPTV over HTTP (multicast -> unicast) + LuCI page
 CONFIG_PACKAGE_rtp2httpd=y

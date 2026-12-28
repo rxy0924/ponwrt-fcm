@@ -10,21 +10,13 @@ on:
         required: false
         default: ''
         type: string
-  push:
-    branches: [ ponwrt26.10 ]
-    paths:
-      - '.github/workflows/xg040g-md-build.yml'
-      - 'configs/xg040g.override'
-      - 'package/ont-xg040g-fixes/**'
-      - 'vendor/packages-rust/**'
-      - 'feeds.conf.default'
 
 permissions:
   contents: write
 
 concurrency:
   group: xg040g-md-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -121,6 +113,7 @@ jobs:
           grep -q '^CONFIG_PACKAGE_usb-modeswitch=y' .config
           grep -q '^CONFIG_PACKAGE_ont-xg040g-fixes=y' .config
           grep -q '^CONFIG_PACKAGE_luci-mod-dashboard=y' .config
+          grep -q '^# CONFIG_PACKAGE_luci-i18n-fwx-dashboard-zh-cn is not set' .config || { echo "ERROR: luci-i18n-fwx-dashboard-zh-cn still enabled (dashboard.zh-cn.lmo collision)"; exit 1; }
 
       - name: Download package sources
         run: make download -j"$(nproc)"
