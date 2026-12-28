@@ -24,6 +24,9 @@ jobs:
             cargo --version
             rustup show
             rustup target add aarch64-unknown-linux-musl
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu
+            aarch64-linux-gnu-gcc --version | head -1
+            export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc
             git clone --depth=1 https://github.com/pbs05/openwrt-pon-userspace.git pu
             mkdir -p prebuilt
             ( cd pu/airoha-ponctl/src && cargo build --release --locked --target aarch64-unknown-linux-musl --bin ponctl )
@@ -39,6 +42,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tail -n 150 rust-test.log > rust-tail.log
-          TAG="rust-helpers-test-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" rust-tail.log --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Rust helper test run ${{ github.run_number }}" --notes "log" --prerelease || true
-          [ -f prebuilt/ponctl ] && gh release upload "$TAG" prebuilt/ponctl prebuilt/airoha-pond --repo "$GITHUB_REPOSITORY" --clobber || true
+          if [ -f prebuilt/ponctl ] && [ -f prebuilt/airoha-pond ]; then
+            TAG="rust-helpers-test-${GITHUB_RUN_NUMBER}"
+            gh release create "$TAG" prebuilt/ponctl prebuilt/airoha-pond rust-tail.log --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Rust helper test run ${{ github.run_number }}" --notes "test" --prerelease || true
+          fi
+          gh release create "rust-test-fail-${GITHUB_RUN_NUMBER}" rust-tail.log --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Rust helper test log run ${{ github.run_number }}" --notes "log" --prerelease || true
