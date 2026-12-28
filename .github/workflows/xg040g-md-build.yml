@@ -72,9 +72,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: ponfcm-xg040g-dl-${{ hashFiles('feeds.conf.default', 'configs/an7581.config', 'configs/xg040g.override') }}
+          key: ponfcm-fast-xg040g-dl-${{ hashFiles('feeds.conf.default', 'configs/an7581.config', 'configs/xg040g.override') }}
           restore-keys: |
-            ponfcm-xg040g-dl-
+            ponfcm-fast-xg040g-dl-
 
       - name: Install feeds
         run: |
@@ -92,6 +92,10 @@ jobs:
           ./scripts/feeds install -a
           test -L package/feeds/packages/rust -o -d package/feeds/packages/rust
           ls -la package/feeds/packages/rust/
+          # luci-i18n-fwx-dashboard-zh-cn and luci-i18n-dashboard-zh-cn both emit
+          # usr/lib/lua/luci/i18n/dashboard.zh-cn.lmo -> package/install collision.
+          # Remove the fanchmwrt po file so only the upstream dashboard translation is built.
+          rm -f feeds/fanchmwrt/luci-app-fwx-dashboard/po/zh_Hans/dashboard.po
 
       - name: Configure XG-040G-MD only
         run: |
@@ -113,7 +117,7 @@ jobs:
           grep -q '^CONFIG_PACKAGE_usb-modeswitch=y' .config
           grep -q '^CONFIG_PACKAGE_ont-xg040g-fixes=y' .config
           grep -q '^CONFIG_PACKAGE_luci-mod-dashboard=y' .config
-          grep -q '^# CONFIG_PACKAGE_luci-i18n-fwx-dashboard-zh-cn is not set' .config || { echo "ERROR: luci-i18n-fwx-dashboard-zh-cn still enabled (dashboard.zh-cn.lmo collision)"; exit 1; }
+          test ! -f feeds/fanchmwrt/luci-app-fwx-dashboard/po/zh_Hans/dashboard.po || { echo "ERROR: conflicting fwx dashboard zh_Hans po still present"; exit 1; }
 
       - name: Download package sources
         run: make download -j"$(nproc)"
@@ -140,7 +144,7 @@ jobs:
             which llvm-config || true
             llvm-config --version 2>/dev/null || true
             echo "=== incremental verbose make (quiet mode hides the real error) ==="
-            timeout 1800 make -j1 V=s 2>&1 | tail -n 1500 || true
+            timeout 1800 make -j1 V=s 2>&1 | tail -1500 || true
             echo "=== disk.log tail ==="
             tail -n 20 disk.log 2>/dev/null || true
           } > diag.log

@@ -75,6 +75,10 @@ jobs:
           ./scripts/feeds install -a
           test -f feeds/packages/net/rtp2httpd/Makefile || { echo "ERROR: rtp2httpd missing from packages feed"; exit 1; }
           ls -d feeds/pon_userspace/airoha-ponctl feeds/pon_userspace/airoha-pon-daemons
+          # luci-i18n-fwx-dashboard-zh-cn and luci-i18n-dashboard-zh-cn both emit
+          # usr/lib/lua/luci/i18n/dashboard.zh-cn.lmo -> package/install collision.
+          # Remove the fanchmwrt po file so only the upstream dashboard translation is built.
+          rm -f feeds/fanchmwrt/luci-app-fwx-dashboard/po/zh_Hans/dashboard.po
 
       - name: Build Rust helpers with runner Rust and patch feed Makefiles
         run: |
@@ -132,7 +136,7 @@ jobs:
           grep -q '^CONFIG_PACKAGE_usb-modeswitch=y' .config
           grep -q '^CONFIG_PACKAGE_ont-xg040g-fixes=y' .config
           grep -q '^CONFIG_PACKAGE_luci-mod-dashboard=y' .config
-          grep -q '^# CONFIG_PACKAGE_luci-i18n-fwx-dashboard-zh-cn is not set' .config || { echo "ERROR: luci-i18n-fwx-dashboard-zh-cn still enabled (dashboard.zh-cn.lmo collision)"; exit 1; }
+          test ! -f feeds/fanchmwrt/luci-app-fwx-dashboard/po/zh_Hans/dashboard.po || { echo "ERROR: conflicting fwx dashboard zh_Hans po still present"; exit 1; }
 
       - name: Download package sources
         run: make download -j"$(nproc)"
@@ -162,7 +166,7 @@ jobs:
             tail -n 200 rust-helper.log 2>/dev/null || true
             if [ -f .config ]; then
               echo "=== verbose package/install ==="
-              timeout 600 make -j1 V=s package/install 2>&1 | tail -n 500 || true
+              timeout 600 make -j1 V=s package/install 2>&1 | tail -500 || true
               echo "=== verbose incremental make ==="
               timeout 900 make -j1 V=s 2>&1 | tail -600 || true
             fi
