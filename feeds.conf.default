@@ -1,4 +1,4 @@
-src-git packages https://github.com/immortalwrt/packages.git
+src-git packages https://github.com/immortalwrt/packages.git^d9d90fbce5d96da98e82d631cdc9601fca70882b
 src-git luci https://github.com/immortalwrt/luci.git
 src-git routing https://github.com/openwrt/routing.git
 src-git telephony https://github.com/openwrt/telephony.git
@@ -9,4 +9,3 @@ src-git pon_userspace https://github.com/pbs05/openwrt-pon-userspace.git
 #src-git oldpackages http://git.openwrt.org/packages.git
 #src-link custom /usr/src/openwrt/custom-feed
 src-git fanchmwrt https://github.com/fanchmwrt/fanchmwrt-packages.git
-

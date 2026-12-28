@@ -15,6 +15,7 @@ on:
     paths:
       - '.github/workflows/xg040g-md-build.yml'
       - 'configs/xg040g.override'
+      - 'feeds.conf.default'
       - 'package/ont-xg040g-fixes/**'
 
 permissions:
@@ -69,6 +70,8 @@ jobs:
 
       - name: Configure XG-040G-MD only
         run: |
+          test -f feeds/packages/lang/rust/rust-package.mk || { echo "ERROR: rust package missing from packages feed"; exit 1; }
+          test -f feeds/packages/net/rtp2httpd/Makefile || { echo "ERROR: rtp2httpd missing from packages feed"; exit 1; }
           ./scripts/kconfig.pl + configs/an7581.config configs/release.config > .config
           sed -i '/TARGET_DEVICE_airoha_an7581_DEVICE_/d' .config
           sed -i '/TARGET_DEVICE_PACKAGES_airoha_an7581_DEVICE_/d' .config
@@ -79,11 +82,11 @@ jobs:
           grep -q '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config
           grep -q '^CONFIG_PACKAGE_rtp2httpd=y' .config
           grep -q '^CONFIG_PACKAGE_luci-app-rtp2httpd=y' .config
-          grep -q '^CONFIG_PACKAGE_luci-mod-dashboard=y' .config
           grep -q '^CONFIG_PACKAGE_kmod-rtl8xxxu=y' .config
           grep -q '^CONFIG_PACKAGE_rtl8188fu-firmware=y' .config
           grep -q '^CONFIG_PACKAGE_usb-modeswitch=y' .config
           grep -q '^CONFIG_PACKAGE_ont-xg040g-fixes=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-mod-dashboard=y' .config
 
       - name: Download package sources
         run: make download -j"$(nproc)"
@@ -98,10 +101,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ -f build.log ] || exit 0
-          tail -n 2000 build.log | gzip -c > build-fail.log.gz
+          {
+            echo "=== dmesg tail ==="
+            sudo dmesg | tail -n 30 || true
+            echo "=== verbose rebuild of airoha-ponctl ==="
+            make package/feeds/pon_userspace/airoha-ponctl/compile V=s -j1 2>&1 | tail -n 600 || true
+          } > diag.log
+          tail -c 200000 diag.log > diag-tail.log
+          [ -f build.log ] && gzip -c build.log > build-fail.log.gz || true
           TAG="xg040g-md-failrun-${GITHUB_RUN_NUMBER}-$(date +%y%m%d%H%M)"
-          gh release create "$TAG" build-fail.log.gz \
+          FILES="diag-tail.log"
+          [ -f build-fail.log.gz ] && FILES="$FILES build-fail.log.gz"
+          gh release create "$TAG" $FILES \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Build failure log (run ${GITHUB_RUN_NUMBER})" \
